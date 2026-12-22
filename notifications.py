@@ -15,28 +15,41 @@ def notify_favorites(media_id: int, review_id: int) -> None:
         )
 
 
-def get_notifications(media_id: int) -> list[dict]:
+def get_notifications(user_id: int, media_id: int) -> list[dict]:
     with get_connection() as connection:
         rows = connection.execute(
             """
-            SELECT n.user_id, r.id, r.rating, r.comment,
-                   r.created_at, n.read_at
+            SELECT n.review_id, r.rating, r.comment, n.created_at
             FROM notifications AS n
             JOIN reviews AS r ON r.id = n.review_id
-            WHERE r.media_id = %s
-            ORDER BY r.created_at DESC
+            WHERE n.user_id = %s
+              AND r.media_id = %s
+              AND n.read_at IS NULL
+            ORDER BY n.created_at DESC, n.review_id DESC
+            FOR UPDATE OF n
             """,
-            (media_id,),
+            (user_id, media_id),
         ).fetchall()
+
+        review_ids = [row[0] for row in rows]
+        if review_ids:
+            connection.execute(
+                """
+                UPDATE notifications
+                SET read_at = NOW()
+                WHERE user_id = %s
+                  AND review_id = ANY(%s)
+                  AND read_at IS NULL
+                """,
+                (user_id, review_ids),
+            )
 
     return [
         {
-            "user_id": row[0],
-            "review_id": row[1],
-            "rating": row[2],
-            "comment": row[3],
-            "created_at": row[4],
-            "read_at": row[5],
+            "review_id": row[0],
+            "rating": row[1],
+            "comment": row[2],
+            "created_at": row[3],
         }
         for row in rows
     ]

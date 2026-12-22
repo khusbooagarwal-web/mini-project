@@ -80,8 +80,9 @@ def main() -> None:
     )
     operations.add_argument(
         "--notification",
+        type=int,
         metavar="MEDIA_ID",
-        help="Show notifications for a media item",
+        help="Show unread notifications for a media item",
     )
     operations.add_argument(
         "--favorite",
@@ -161,9 +162,20 @@ def main() -> None:
         return
 
     if args.notification is not None:
-        notifications = get_notifications(int(args.notification))
+        if args.user_id is None:
+            parser.error("--notification requires --user-id")
+
+        notifications = get_notifications(args.user_id, args.notification)
+        if not notifications:
+            print("No unread notifications.")
+            return
+
+        print("REVIEW_ID\tRATING\tCOMMENT\tCREATED_AT")
         for notification in notifications:
-            print(notification)
+            print(
+                f"{notification['review_id']}\t{notification['rating']}\t"
+                f"{notification['comment']}\t{notification['created_at']}"
+            )
         return
 
     if args.favorite is not None:
