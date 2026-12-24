@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
+import csv
 
 from db import get_connection
 from redis_cache import cache_reviews, get_cached_reviews, invalidate_reviews
@@ -48,42 +49,58 @@ def add_bulk_reviews(reviews: Iterable[ReviewInput]) -> list[int]:
 
 
 def read_bulk_review_file(
-        
     file_name: str,
     user_id: int,
 ) -> list[ReviewInput]:
     path = Path(file_name)
     reviews: list[ReviewInput] = []
+    first_nonempty_row = True
 
-    with path.open("r", encoding="utf-8") as review_file:
-        for line_number, line in enumerate(review_file, start=1):
-            line = line.strip()
-            if not line:
-                continue
+    with path.open("r", encoding="utf-8-sig", newline="") as review_file:
+        reader = csv.reader(review_file, skipinitialspace=True, strict=True)
 
-            parts = [part.strip() for part in line.split(",", 3)]
-            if len(parts) != 3:
-                raise ValueError(
-                    f"Invalid row at line {line_number}: "
-                    "expected media_id, rating, comment"
+        try:
+            for row in reader:
+                line_number = reader.line_num
+                if not row or all(not field.strip() for field in row):
+                    continue
+
+                parts = [field.strip() for field in row]
+                if first_nonempty_row:
+                    first_nonempty_row = False
+                    if [part.casefold() for part in parts] == [
+                        "media_id",
+                        "rating",
+                        "comment",
+                    ]:
+                        continue
+
+                if len(parts) != 3:
+                    raise ValueError(
+                        f"Invalid row at line {line_number}: "
+                        "expected media_id, rating, comment"
+                    )
+
+                try:
+                    media_id = int(parts[0])
+                    rating = int(parts[1])
+                except ValueError as error:
+                    raise ValueError(
+                        f"Invalid numeric value at line {line_number}"
+                    ) from error
+
+                reviews.append(
+                    ReviewInput(
+                        media_id=media_id,
+                        user_id=user_id,
+                        rating=rating,
+                        comment=parts[2],
+                    )
                 )
-
-            try:
-                media_id = int(parts[0])
-                rating = int(parts[1])
-            except ValueError as error:
-                raise ValueError(
-                    f"Invalid numeric value at line {line_number}"
-                ) from error
-
-            reviews.append(
-                ReviewInput(
-                    media_id=media_id,
-                    user_id=user_id,
-                    rating=rating,
-                    comment=parts[2],
-                )
-            )
+        except csv.Error as error:
+            raise ValueError(
+                f"Invalid CSV at line {reader.line_num}"
+            ) from error
 
     return reviews
 
