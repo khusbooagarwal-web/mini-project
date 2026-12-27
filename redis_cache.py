@@ -1,7 +1,15 @@
 import json
 import os
+import time
 
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
+
+# After a Redis failure, skip the cache for a short time instead of retrying
+# (and waiting on timeouts) for every call.
+_RETRY_AFTER_SECONDS = 30
+_unavailable_until = 0.0
 
 
 def get_redis_client() -> redis.Redis:
@@ -10,21 +18,32 @@ def get_redis_client() -> redis.Redis:
         port=int(os.getenv("REDIS_PORT", "6379")),
         db=int(os.getenv("REDIS_DB", "0")),
         decode_responses=True,
+        socket_connect_timeout=1,
+        socket_timeout=1,
+        retry=Retry(NoBackoff(), 0),
     )
 
 
+# The cache is an optimisation: if Redis is down, fall back to the database.
+def _call(operation, *args, **kwargs):
+    global _unavailable_until
+    if time.monotonic() < _unavailable_until:
+        return None
+    try:
+        return getattr(get_redis_client(), operation)(*args, **kwargs)
+    except redis.RedisError:
+        _unavailable_until = time.monotonic() + _RETRY_AFTER_SECONDS
+        return None
+
+
 def get_cached_reviews(media_id: int) -> list[dict] | None:
-    value = get_redis_client().get(f"reviews:media:{media_id}")
+    value = _call("get", f"reviews:media:{media_id}")
     return json.loads(value) if value else None
 
 
 def cache_reviews(media_id: int, reviews: list[dict]) -> None:
-    get_redis_client().set(
-        f"reviews:media:{media_id}",
-        json.dumps(reviews),
-        ex=300,
-    )
+    _call("set", f"reviews:media:{media_id}", json.dumps(reviews), ex=300)
 
 
 def invalidate_reviews(media_id: int) -> None:
-    get_redis_client().delete(f"reviews:media:{media_id}")
+    _call("delete", f"reviews:media:{media_id}")

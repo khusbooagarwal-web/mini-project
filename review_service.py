@@ -4,10 +4,12 @@ from pathlib import Path
 from typing import Iterable
 import csv
 
+import psycopg
+
 from db import get_connection
 from redis_cache import cache_reviews, get_cached_reviews, invalidate_reviews
 from repository import get_reviews
-from notifications import notify_favorites
+from notifications import ReviewEvent, review_subject
 
 
 @dataclass(frozen=True)
@@ -24,20 +26,31 @@ def add_review(review: ReviewInput) -> int:
 
     comment = review.comment.strip()
 
-    with get_connection() as connection:
-        row = connection.execute(
-            """
-            INSERT INTO reviews (user_id, media_id, rating, comment)
-            VALUES (%s, %s, %s, %s)
-            RETURNING id
-            """,
-            (review.user_id, review.media_id, review.rating, comment),
-        ).fetchone()
+    try:
+        with get_connection() as connection:
+            row = connection.execute(
+                """
+                INSERT INTO reviews (user_id, media_id, rating, comment)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id
+                """,
+                (review.user_id, review.media_id, review.rating, comment),
+            ).fetchone()
+    except psycopg.errors.ForeignKeyViolation as error:
+        raise ValueError("Unknown user ID or media ID.") from error
 
     if row is None:
         raise RuntimeError("Review submission did not return an ID.")
 
-    notify_favorites(review.media_id, row[0])
+    review_subject.notify(
+        ReviewEvent(
+            review_id=row[0],
+            media_id=review.media_id,
+            user_id=review.user_id,
+            rating=review.rating,
+            comment=comment,
+        )
+    )
     invalidate_reviews(review.media_id)
     return row[0]
 

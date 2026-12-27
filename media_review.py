@@ -1,7 +1,15 @@
 import argparse
+import sys
+
+import psycopg
 
 from media import MediaFactory
-from notifications import get_notifications
+from notifications import (
+    ConsoleReviewObserver,
+    get_notifications,
+    pop_unread_notifications,
+    review_subject,
+)
 from repository import (
     add_favorite,
     add_media,
@@ -20,7 +28,23 @@ from review_service import (
 )
 
 
+def show_pending_alerts(user_id: int) -> None:
+    for alert in pop_unread_notifications(user_id):
+        print(
+            f"[alert] New review for favorite '{alert['title']}' "
+            f"(media {alert['media_id']}): {alert['rating']}/5 - {alert['comment']}"
+        )
+
+
 def main() -> None:
+    try:
+        run()
+    except psycopg.Error as error:
+        print(f"Database error: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
+def run() -> None:
     parser = argparse.ArgumentParser(description="Media Review CLI")
     operations = parser.add_mutually_exclusive_group(required=True)
 
@@ -59,9 +83,10 @@ def main() -> None:
     )
     operations.add_argument(
         "--bulk-review",
-        nargs=2,
-        metavar=("FILE_NAME", "USER_ID"),
-        help="Submit multiple reviews from a file",
+        nargs="+",
+        metavar="FILE_NAME",
+        help="Submit reviews from a CSV file: FILE_NAME [USER_ID] "
+        "(defaults to the logged-in user)",
     )
     operations.add_argument(
         "--search",
@@ -92,6 +117,12 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    # Live alerts: print new reviews as they are submitted, and any pending
+    # alerts for --user-id's favorites whenever the CLI is invoked.
+    review_subject.attach(ConsoleReviewObserver())
+    if args.user_id is not None:
+        show_pending_alerts(args.user_id)
+
     if args.add_user is not None:
         try:
             user_id = create_user(args.add_user)
@@ -110,6 +141,7 @@ def main() -> None:
         media_id = add_media(media)
         print(f"Added media with ID: {media_id}")
         return
+
     if args.review is not None:
         if args.user_id is None:
             parser.error("--review requires --user-id")
@@ -130,11 +162,22 @@ def main() -> None:
         return
 
     if args.bulk_review is not None:
-        file_name, user_id_text = args.bulk_review
+        if len(args.bulk_review) > 2:
+            parser.error("--bulk-review takes FILE_NAME [USER_ID]")
+        file_name = args.bulk_review[0]
+        if len(args.bulk_review) == 2:
+            try:
+                user_id = int(args.bulk_review[1])
+            except ValueError:
+                parser.error("USER_ID must be an integer")
+        elif args.user_id is not None:
+            user_id = args.user_id
+        else:
+            parser.error("--bulk-review requires USER_ID or --user-id")
         try:
-            reviews = read_bulk_review_file(file_name, int(user_id_text))
+            reviews = read_bulk_review_file(file_name, user_id)
             review_ids = add_bulk_reviews(reviews)
-        except (ValueError, RuntimeError) as error:
+        except (ValueError, RuntimeError, OSError) as error:
             parser.error(str(error))
 
         print("Submitted review IDs:", *review_ids)

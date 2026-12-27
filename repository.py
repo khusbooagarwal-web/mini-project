@@ -1,3 +1,5 @@
+import psycopg
+
 from db import get_connection
 from media import Media
 
@@ -7,11 +9,14 @@ def create_user(username: str) -> int:
     if not cleaned_username:
         raise ValueError("Username cannot be empty.")
 
-    with get_connection() as connection:
-        row = connection.execute(
-            "INSERT INTO users (username) VALUES (%s) RETURNING id",
-            (cleaned_username,),
-        ).fetchone()
+    try:
+        with get_connection() as connection:
+            row = connection.execute(
+                "INSERT INTO users (username) VALUES (%s) RETURNING id",
+                (cleaned_username,),
+            ).fetchone()
+    except psycopg.errors.UniqueViolation as error:
+        raise ValueError(f"Username '{cleaned_username}' already exists.") from error
 
     if row is None:
         raise RuntimeError("Creating the user did not return an ID.")
