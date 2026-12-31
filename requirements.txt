@@ -2,3 +2,4 @@ psycopg[binary]>=3.2
 redis>=5
 pytest>=8
 python-dotenv>=1.0
+mkdocs>=1.6
