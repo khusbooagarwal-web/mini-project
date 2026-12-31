@@ -1,0 +1,16 @@
+site_name: Media Review CLI
+site_description: Documentation for the Media Review CLI
+
+nav:
+  - Home: index.md
+  - Setup: setup.md
+  - Usage: usage.md
+  - Architecture: architecture.md
+  - Database: database.md
+  - Logging: logging.md
+  - Development:
+      - Testing: testing.md
+      - Troubleshooting: troubleshooting.md
+
+theme:
+  name: mkdocs

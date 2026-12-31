@@ -1,7 +1,10 @@
 import argparse
 import sys
+import logging
 
 import psycopg
+
+from logging_config import configure_logging
 
 from media import MediaFactory
 from notifications import (
@@ -10,6 +13,8 @@ from notifications import (
     pop_unread_notifications,
     review_subject,
 )
+
+logger = logging.getLogger(__name__)
 from repository import (
     add_favorite,
     add_media,
@@ -37,9 +42,12 @@ def show_pending_alerts(user_id: int) -> None:
 
 
 def main() -> None:
+    configure_logging()
+    logger.debug("Starting media review CLI")
     try:
         run()
     except psycopg.Error as error:
+        logger.exception("Database operation failed")
         print(f"Database error: {error}", file=sys.stderr)
         sys.exit(1)
 

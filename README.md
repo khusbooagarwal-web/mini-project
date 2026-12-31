@@ -65,3 +65,28 @@ media_id,rating,comment
 ```
 python -m pytest
 ```
+
+## Logging
+
+The application writes operational logs to stderr by default. Configure verbosity and
+file output with environment variables:
+
+```text
+LOG_LEVEL=DEBUG
+LOG_FILE=logs/media-review.log
+```
+
+`LOG_LEVEL` accepts standard Python levels such as `DEBUG`, `INFO`, `WARNING`, and
+`ERROR`. When `LOG_FILE` is set, logs are also written to a 5 MB rotating file with
+three backups.
+
+## Documentation
+
+The project documentation is built with MkDocs:
+
+```text
+mkdocs serve
+mkdocs build
+```
+
+The generated documentation is written to `site/`.

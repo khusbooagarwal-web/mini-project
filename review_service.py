@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 import csv
+import logging
 
 import psycopg
 
@@ -10,6 +11,8 @@ from db import get_connection
 from redis_cache import cache_reviews, get_cached_reviews, invalidate_reviews
 from repository import get_reviews
 from notifications import ReviewEvent, review_subject
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -22,6 +25,7 @@ class ReviewInput:
 
 def add_review(review: ReviewInput) -> int:
     if not 1 <= review.rating <= 5:
+        logger.warning("Rejected review with invalid rating=%s", review.rating)
         raise ValueError("Rating must be between 1 and 5.")
 
     comment = review.comment.strip()
@@ -37,6 +41,11 @@ def add_review(review: ReviewInput) -> int:
                 (review.user_id, review.media_id, review.rating, comment),
             ).fetchone()
     except psycopg.errors.ForeignKeyViolation as error:
+        logger.warning(
+            "Review references unknown user_id=%s or media_id=%s",
+            review.user_id,
+            review.media_id,
+        )
         raise ValueError("Unknown user ID or media ID.") from error
 
     if row is None:
@@ -52,6 +61,12 @@ def add_review(review: ReviewInput) -> int:
         )
     )
     invalidate_reviews(review.media_id)
+    logger.info(
+        "Added review id=%s media_id=%s user_id=%s",
+        row[0],
+        review.media_id,
+        review.user_id,
+    )
     return row[0]
 
 

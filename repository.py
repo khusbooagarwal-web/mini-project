@@ -1,7 +1,11 @@
+import logging
+
 import psycopg
 
 from db import get_connection
 from media import Media
+
+logger = logging.getLogger(__name__)
 
 
 def create_user(username: str) -> int:
@@ -16,10 +20,12 @@ def create_user(username: str) -> int:
                 (cleaned_username,),
             ).fetchone()
     except psycopg.errors.UniqueViolation as error:
+        logger.warning("Attempt to create duplicate username: %s", cleaned_username)
         raise ValueError(f"Username '{cleaned_username}' already exists.") from error
 
     if row is None:
         raise RuntimeError("Creating the user did not return an ID.")
+    logger.info("Created user id=%s", row[0])
     return row[0]
 
 

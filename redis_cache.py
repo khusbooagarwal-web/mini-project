@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import time
 
@@ -6,12 +7,15 @@ import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
+logger = logging.getLogger(__name__)
+
 # After a Redis failure, skip the cache for a short time instead of retrying
 # (and waiting on timeouts) for every call.
 _RETRY_AFTER_SECONDS = 30
 _unavailable_until = 0.0
 
-
+# redis.Redis() is provided by the Python Redis library (redis-py).
+# It creates a client configured to communicate with a Redis server.
 def get_redis_client() -> redis.Redis:
     return redis.Redis(
         host=os.getenv("REDIS_HOST", "localhost"),
@@ -28,11 +32,18 @@ def get_redis_client() -> redis.Redis:
 def _call(operation, *args, **kwargs):
     global _unavailable_until
     if time.monotonic() < _unavailable_until:
+        logger.debug("Redis call skipped while cache is unavailable: %s", operation)
         return None
     try:
         return getattr(get_redis_client(), operation)(*args, **kwargs)
-    except redis.RedisError:
+    except redis.RedisError as error:
         _unavailable_until = time.monotonic() + _RETRY_AFTER_SECONDS
+        logger.warning(
+            "Redis %s failed; cache disabled for %s seconds: %s",
+            operation,
+            _RETRY_AFTER_SECONDS,
+            error,
+        )
         return None
 
 

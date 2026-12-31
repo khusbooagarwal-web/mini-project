@@ -1,9 +1,12 @@
 import sys
 import threading
+import logging
 from dataclasses import dataclass
 from typing import Protocol
 
 from db import get_connection
+
+logger = logging.getLogger(__name__)
 
 
 def notify_favorites(media_id: int, review_id: int) -> None:
@@ -115,6 +118,7 @@ class ReviewSubject:
             try:
                 observer.update(event)
             except Exception as error:  # one failing observer must not block others
+                logger.exception("Observer %s failed", type(observer).__name__)
                 print(f"Observer {type(observer).__name__} failed: {error}", file=sys.stderr)
 
 
